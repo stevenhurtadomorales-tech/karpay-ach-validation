@@ -1,0 +1,24 @@
+spring:
+  kafka:
+    bootstrap-servers: ${spring.embedded.kafka.brokers}
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+  flyway:
+    enabled: false
+
+jwt:
+  secret: test-secret-key-for-unit-tests-must-be-long-enough-32bytes
+  expiration-ms: 3600000
+
+ach:
+  base-url: http://localhost:8080
+  connect-timeout-ms: 5000
+  read-timeout-ms: 10000
+
+idempotency:
+  ttl-seconds: 30
+
+logging:
+  level:
+    com.karpay.ach: DEBUG

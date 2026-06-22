@@ -1,0 +1,146 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Arquitectura de microservicios Karpay ACH
+#
+#  karpay-validation-api   (8080)  ──Kafka──▶  karpay-ach-processor  (8081)
+#                                                      │
+#                                                      ▼ HTTP
+#                                             karpay-ach-mock        (8082)
+#                                                      │
+#                                               callback webhook
+#                                                      │
+#                                                      ▼ HTTP
+#  karpay-validation-api   (8080)  ◀─────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  # ── Infraestructura ─────────────────────────────────────────────────────────
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: karpay-postgres
+    environment:
+      POSTGRES_DB: karpay_ach
+      POSTGRES_USER: karpay
+      POSTGRES_PASSWORD: karpay123
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U karpay -d karpay_ach"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: karpay-redis
+    ports:
+      - "6379:6379"
+    command: redis-server --requirepass redis123
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "redis123", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.0
+    container_name: karpay-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: karpay-kafka
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+
+  # ── Microservicios ───────────────────────────────────────────────────────────
+
+  karpay-ach-mock:
+    build:
+      context: ../karpay-ach-mock
+      dockerfile: Dockerfile
+    container_name: karpay-ach-mock
+    ports:
+      - "8082:8082"
+    environment:
+      MOCK_CALLBACK_DELAY_MS: 3000
+      MOCK_APPROVAL_RATE: 0.85
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health | grep UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  karpay-ach-processor:
+    build:
+      context: ../karpay-ach-processor
+      dockerfile: Dockerfile
+    container_name: karpay-ach-processor
+    depends_on:
+      kafka:
+        condition: service_healthy
+      karpay-ach-mock:
+        condition: service_healthy
+    ports:
+      - "8081:8081"
+    environment:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      ACH_BASE_URL: http://karpay-ach-mock:8082
+      ACH_CALLBACK_URL: http://karpay-validation-api:8080/api/v1/webhooks/ach
+      VALIDATION_API_BASE_URL: http://karpay-validation-api:8080
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health | grep UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  karpay-validation-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: karpay-validation-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/karpay_ach
+      SPRING_DATASOURCE_USERNAME: karpay
+      SPRING_DATASOURCE_PASSWORD: karpay123
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PASSWORD: redis123
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:

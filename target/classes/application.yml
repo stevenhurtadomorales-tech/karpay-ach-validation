@@ -1,0 +1,87 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: karpay-ach-validation
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/karpay_ach
+    username: karpay
+    password: karpay123
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 30000
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: true
+        default_schema: public
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      password: redis123
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 8
+          max-idle: 4
+          min-idle: 1
+
+  kafka:
+    bootstrap-servers: localhost:9092
+    # Este servicio solo produce eventos Kafka (no consume)
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all
+      retries: 3
+      properties:
+        enable.idempotence: true
+
+# JWT
+jwt:
+  secret: 4k8bE7mN2xP9vQ3sR6wY1zA5cF0hJ7dL4n8oM2qT5uV8yB1eG4iK7
+  expiration-ms: 86400000  # 24h
+
+# Idempotency TTL
+idempotency:
+  ttl-seconds: 120
+
+# Actuator
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,circuitbreakers
+  endpoint:
+    health:
+      show-details: always
+
+# Logging
+logging:
+  level:
+    com.karpay.ach: DEBUG
+    org.springframework.security: INFO
+    org.springframework.kafka: INFO
+
+# SpringDoc / Swagger
+springdoc:
+  api-docs:
+    path: /api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
